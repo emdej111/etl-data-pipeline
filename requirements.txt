@@ -1,0 +1,12 @@
+# Phase 1-3 (start here)
+requests
+pandas
+sqlalchemy
+psycopg2-binary
+python-dotenv
+
+# Phase 4 (add when you reach scheduling / Airflow in the course)
+# apache-airflow
+
+# Phase 5 (testing)
+pytest
