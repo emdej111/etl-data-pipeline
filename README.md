@@ -12,13 +12,15 @@ into a PostgreSQL database without duplicating data. Scheduled runs come next.
 
 - **Extract** — fetches hourly air quality data (PM10, PM2.5, NO₂, SO₂, O₃, CO and the
   European AQI) for Zagreb, Split, Rijeka and Osijek from the
-  [Open-Meteo Air Quality API](https://open-meteo.com/en/docs/air-quality-api)
+  [Open-Meteo Air Quality API](https://open-meteo.com/en/docs/air-quality-api).
+  Temporary failures are retried with a growing wait; if the last attempt fails, so
+  does the whole run
 - **Transform** — builds one row per city and UTC hour (`hour_utc`) with pandas, drops
   forecast hours and duplicates, and leaves gaps empty instead of filling them
 - **Load** — upserts it into the PostgreSQL table `clean_data`, so re-running never
-  duplicates rows. Raw responses are kept only as local JSON files for now; the
-  `raw_data` table exists but is not filled yet
-- **Schedule** — *planned:* a daily automatic run
+  duplicates rows. Every raw response is also stored unchanged in `raw_data`, with its
+  city and fetch time (and as a JSON file in `data/raw/` for local work)
+- **Schedule** — a GitHub Actions workflow for a daily run (written, not yet live)
 
 ## About the data
 
@@ -69,6 +71,25 @@ Python · pandas · PostgreSQL · SQLAlchemy · Airflow *(later)*
 2. Copy `.env.example` to `.env` and set `DATABASE_URL` to your PostgreSQL address
    (tables are created on the first run)
 3. `python -m pipeline.run_pipeline`
+
+A database created before phase 4 needs `load/migrations/001_raw_data_city_and_json.sql`
+once, before the next run.
+
+## Scheduled runs
+
+[`daily-pipeline.yml`](.github/workflows/daily-pipeline.yml) runs the pipeline every day
+at 05:17 UTC. To start it by hand: **Actions → Daily pipeline → Run workflow**.
+
+- GitHub runs schedules only from the default branch (`main`).
+- The database address comes from the repository secret `DATABASE_URL`.
+- If the pipeline fails, the workflow fails too, and GitHub notifies the person who last
+  edited the schedule (depending on their notification settings).
+
+**GitHub switches the schedule off after 60 days without repository activity** (this
+applies to public repositories). No run then means no failure and no failure
+notification, so check the Actions tab if new data stops arriving. To switch it back on:
+**Actions → Daily pipeline → Enable workflow**, or
+`gh workflow enable daily-pipeline.yml`.
 
 ## Tests
 

@@ -20,6 +20,10 @@ API_BASE_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
 API_TIMEZONE = "Europe/Zagreb"
 API_TIMEOUT_SECONDS = 30
 
+# Temporary failures are retried; the wait doubles each time (5, 10, 20 s).
+API_MAX_ATTEMPTS = 4
+API_RETRY_WAIT_SECONDS = 5
+
 # Recent values can be corrected after publication, so every run re-fetches
 # the last few days instead of only the newest one.
 PAST_DAYS = 2

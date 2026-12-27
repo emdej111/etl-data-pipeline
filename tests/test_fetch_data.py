@@ -39,6 +39,14 @@ def fake_get(monkeypatch: pytest.MonkeyPatch) -> Mock:
     return fake
 
 
+@pytest.fixture(autouse=True)
+def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Record the waits between attempts instead of really sleeping."""
+    recorded: list[float] = []
+    monkeypatch.setattr(fetch_data.time, "sleep", recorded.append)
+    return recorded
+
+
 def test_fetch_makes_one_correct_call_per_city(fake_get: Mock) -> None:
     raw = fetch_raw()
 
@@ -89,9 +97,49 @@ def test_unreachable_api_names_city_and_reason(fake_get: Mock) -> None:
         fetch_raw()
 
 
+@pytest.mark.parametrize("failure", [
+    requests.Timeout("timed out"),
+    requests.ConnectionError("connection reset"),
+    make_response(b"busy", 503),
+    make_response(b"slow down", 429),
+])
+def test_temporary_failure_is_retried(
+    fake_get: Mock, waits: list[float], failure: object
+) -> None:
+    good = make_response(make_body())
+    fake_get.side_effect = [failure, failure, good, good, good, good]
+
+    assert list(fetch_raw()) == list(config.CITIES)
+    assert waits == [5, 10]
+
+
+@pytest.mark.parametrize(("failure", "reason"), [
+    (requests.Timeout("timed out"), "timed out"),
+    (make_response(b"busy", 503), "HTTP 503 - busy"),
+])
+def test_last_failed_attempt_is_an_error(
+    fake_get: Mock, waits: list[float], failure: object, reason: str
+) -> None:
+    fake_get.side_effect = [failure] * 4
+
+    with pytest.raises(ExtractError, match=f"Zagreb: .*{reason}.*after 4 attempts"):
+        fetch_raw()
+    assert fake_get.call_count == 4
+    assert waits == [5, 10, 20]
+
+
+def test_our_own_mistake_is_not_retried(fake_get: Mock, waits: list[float]) -> None:
+    fake_get.return_value = make_response(b"bad parameter", 400)
+
+    with pytest.raises(ExtractError, match="HTTP 400"):
+        fetch_raw()
+    assert fake_get.call_count == 1
+    assert waits == []
+
+
 def test_one_failing_city_fails_the_whole_fetch(fake_get: Mock) -> None:
     good = make_response(make_body())
-    fake_get.side_effect = [good, good, good, requests.Timeout("timed out")]
+    fake_get.side_effect = [good, good, good] + [requests.Timeout("timed out")] * 4
 
     with pytest.raises(ExtractError, match="Osijek: .*timed out"):
         fetch_raw()

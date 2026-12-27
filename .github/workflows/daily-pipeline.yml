@@ -1,0 +1,38 @@
+name: Daily pipeline
+
+on:
+  schedule:
+    # 05:17 UTC. Not minute 0: runs at the start of an hour are often delayed.
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never let a manual run and the scheduled run overlap.
+concurrency:
+  group: daily-pipeline
+  cancel-in-progress: false
+
+jobs:
+  run-pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # Any error makes Python exit with a non-zero code, which fails the job
+      # and triggers GitHub's notification. Do not add continue-on-error here.
+      - name: Run pipeline
+        run: python -m pipeline.run_pipeline
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PYTHONUNBUFFERED: "1"

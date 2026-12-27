@@ -1,8 +1,9 @@
 """Tests for the load step, against a temporary local PostgreSQL server."""
 
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -11,7 +12,7 @@ from sqlalchemy.exc import DBAPIError
 
 from config import config
 from db_guard import is_local_url
-from load.load_data import get_engine, load
+from load.load_data import SCHEMA_PATH, get_engine, load, load_raw
 
 
 @pytest.fixture
@@ -88,6 +89,51 @@ def test_failed_load_writes_nothing(database: Connection) -> None:
         load(bad)
     assert count(database) == 1
     assert database.execute(text("SELECT pm10 FROM clean_data")).scalar_one() == Decimal("43.6")
+
+
+FETCHED_AT = datetime(2026, 12, 27, 5, 17, tzinfo=timezone.utc)
+# Odd spacing, key order, a repeated key and "μ": JSONB would change all but the last.
+RAW_BODY = '{"z": 1,   "a": "μg/m³",\n "a": 1.50}'.encode()
+
+
+def test_raw_response_is_stored_exactly(database: Connection) -> None:
+    assert load_raw({"Zagreb": RAW_BODY, "Split": b"{}"}, FETCHED_AT) == 2
+
+    query = "SELECT city, fetched_at, payload::text AS body FROM raw_data ORDER BY id"
+    first, second = database.execute(text(query)).all()
+    assert (first.city, first.fetched_at) == ("Zagreb", FETCHED_AT)
+    assert first.body.encode() == RAW_BODY
+    assert second.city == "Split"
+
+
+def test_every_fetch_is_kept(database: Connection) -> None:
+    load_raw({"Zagreb": RAW_BODY}, FETCHED_AT)
+    load_raw({"Zagreb": RAW_BODY}, FETCHED_AT)
+    assert database.execute(text("SELECT count(*) FROM raw_data")).scalar_one() == 2
+
+
+def test_no_raw_responses_is_an_error() -> None:
+    with pytest.raises(ValueError, match="no raw responses"):
+        load_raw({}, FETCHED_AT)
+
+
+def test_migration_matches_schema(database: Connection) -> None:
+    columns = text(
+        "SELECT column_name, data_type, is_nullable, column_default "
+        "FROM information_schema.columns WHERE table_name = 'raw_data' ORDER BY column_name"
+    )
+    # raw_data as phase 3 created it
+    database.execute(text(
+        "CREATE TABLE raw_data (id SERIAL PRIMARY KEY, "
+        "fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), payload JSONB NOT NULL)"
+    ))
+    migration: Path = SCHEMA_PATH.parent / "migrations" / "001_raw_data_city_and_json.sql"
+    database.exec_driver_sql(migration.read_text(encoding="utf-8"))
+    migrated = database.execute(columns).all()
+
+    database.execute(text("DROP TABLE raw_data"))
+    database.exec_driver_sql(SCHEMA_PATH.read_text(encoding="utf-8"))
+    assert migrated == database.execute(columns).all()
 
 
 def test_empty_data_is_an_error() -> None:

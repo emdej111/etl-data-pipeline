@@ -1,13 +1,16 @@
 -- DATABASE SCHEMA
 -- Two layers on purpose: a "raw" landing table and a "clean" production table.
 -- Applied on every load, so each statement must be safe to repeat.
--- IF NOT EXISTS does not alter an existing table: column changes need a migration.
+-- IF NOT EXISTS does not alter an existing table: column changes need a
+-- migration (see load/migrations/).
 
--- Raw landing table: store data close to how it arrived.
+-- Raw landing table: one row per city and fetch, never updated.
+-- JSON, not JSONB: JSONB drops the original whitespace, key order and repeated keys.
 CREATE TABLE IF NOT EXISTS raw_data (
     id          SERIAL PRIMARY KEY,
-    fetched_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    payload     JSONB NOT NULL
+    city        TEXT NOT NULL,
+    fetched_at  TIMESTAMPTZ NOT NULL,
+    payload     JSON NOT NULL
 );
 
 -- Clean production table: one row per city and hour.

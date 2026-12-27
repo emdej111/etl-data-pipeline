@@ -1,16 +1,20 @@
 """
 LOAD step.
 
-Writes the cleaned DataFrame into PostgreSQL. Re-running is safe: a row that
-already exists for the same city and hour is updated, never duplicated.
+Writes the raw responses and the cleaned DataFrame into PostgreSQL. Re-running is
+safe: a clean row that already exists for the same city and hour is updated, never
+duplicated. Raw responses are a history, so every fetch adds its own rows.
 
 Run on its own (newest raw files) with:  python -m load.load_data
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
-from sqlalchemy import Engine, column, create_engine, func, make_url, table
+from sqlalchemy import Connection, Engine, column, create_engine, func, make_url, table, text
 from sqlalchemy.dialects.postgresql import insert
 
 from config import config
@@ -31,6 +35,41 @@ def get_engine() -> Engine:
     # depends on its version, and requirements.txt installs psycopg2.
     url = make_url(config.DATABASE_URL).set(drivername="postgresql+psycopg2")
     return create_engine(url)
+
+
+@contextmanager
+def _transaction() -> Iterator[Connection]:
+    """Open one transaction in which the tables are guaranteed to exist."""
+    engine = get_engine()
+    try:
+        with engine.begin() as connection:
+            connection.exec_driver_sql(SCHEMA_PATH.read_text(encoding="utf-8"))
+            yield connection
+    finally:
+        engine.dispose()
+
+
+def load_raw(raw: dict[str, bytes], fetched_at: datetime) -> int:
+    """
+    Store every {city: response body} unchanged in raw_data; return the count.
+
+    Uses its own transaction, so the raw rows stay even if a later step fails.
+    """
+    if not raw:
+        raise ValueError("Nothing to load: there are no raw responses")
+
+    # Sent as text: parsing and re-serialising would no longer be an exact copy.
+    records = [
+        {"city": city, "fetched_at": fetched_at, "payload": body.decode("utf-8")}
+        for city, body in raw.items()
+    ]
+    statement = text(
+        "INSERT INTO raw_data (city, fetched_at, payload) "
+        "VALUES (:city, :fetched_at, CAST(:payload AS JSON))"
+    )
+    with _transaction() as connection:
+        connection.execute(statement, records)
+    return len(records)
 
 
 def load(df: pd.DataFrame) -> int:
@@ -56,13 +95,8 @@ def load(df: pd.DataFrame) -> int:
         },
     )
 
-    engine = get_engine()
-    try:
-        with engine.begin() as connection:
-            connection.exec_driver_sql(SCHEMA_PATH.read_text(encoding="utf-8"))
-            connection.execute(statement, records)
-    finally:
-        engine.dispose()
+    with _transaction() as connection:
+        connection.execute(statement, records)
     return len(records)
 
 
