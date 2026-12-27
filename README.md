@@ -55,7 +55,7 @@ Python · pandas · PostgreSQL · SQLAlchemy · Airflow *(later)*
 - [x] Project setup
 - [x] Phase 1 — Extract
 - [x] Phase 2 — Transform
-- [ ] Phase 3 — Load
+- [x] Phase 3 — Load
 - [ ] Phase 4 — Scheduling
 - [ ] Phase 5 — Data quality & idempotency
 
@@ -64,8 +64,15 @@ Python · pandas · PostgreSQL · SQLAlchemy · Airflow *(later)*
 *(will be completed as the project grows)*
 
 1. `pip install -r requirements.txt`
-2. Copy `.env.example` to `.env` and fill in your values
+2. Copy `.env.example` to `.env` and set `DATABASE_URL` to your PostgreSQL address
+   (tables are created on the first run)
 3. `python -m pipeline.run_pipeline`
+
+## Tests
+
+Run `pytest`. The tests never touch the real database: they start a temporary
+PostgreSQL server on localhost (its binaries must be installed) and refuse to
+run if the active `DATABASE_URL` points anywhere else. `.env` is ignored.
 
 ## About
 

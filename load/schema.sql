@@ -1,28 +1,34 @@
 -- DATABASE SCHEMA
 -- Two layers on purpose: a "raw" landing table and a "clean" production table.
--- Recruiters like seeing this staging-vs-production separation.
---
--- PHASE 3 — you're strong here (DBA background). Design the columns to match
--- your cleaned DataFrame.
+-- Applied on every load, so each statement must be safe to repeat.
+-- IF NOT EXISTS does not alter an existing table: column changes need a migration.
 
 -- Raw landing table: store data close to how it arrived.
 CREATE TABLE IF NOT EXISTS raw_data (
     id          SERIAL PRIMARY KEY,
-    fetched_at  TIMESTAMP DEFAULT NOW(),
-    payload     JSONB          -- store the raw JSON as-is
+    fetched_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    payload     JSONB NOT NULL
 );
 
--- Clean production table: one row per record, typed and tidy.
--- TODO (Phase 3): replace these example columns with your real ones.
+-- Clean production table: one row per city and hour.
+-- Values are CAMS model output, not station measurements. NULL means the API had
+-- no value. Pollutants are in μg/m³; european_aqi is an index without a unit.
 CREATE TABLE IF NOT EXISTS clean_data (
-    id           SERIAL PRIMARY KEY,
-    -- example columns — change to match your data:
-    record_date  DATE,
-    name         TEXT,
-    value        NUMERIC,
-    created_at   TIMESTAMP DEFAULT NOW(),
+    id                SERIAL PRIMARY KEY,
+    city              TEXT NOT NULL,
+    hour_utc          TIMESTAMPTZ NOT NULL,
+    local_date        DATE NOT NULL,          -- calendar day in Croatia
+    pm10              NUMERIC,
+    pm2_5             NUMERIC,
+    nitrogen_dioxide  NUMERIC,
+    sulphur_dioxide   NUMERIC,
+    ozone             NUMERIC,
+    carbon_monoxide   NUMERIC,
+    european_aqi      NUMERIC,
+    aqi_category      TEXT,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
-    -- Idempotency (Phase 5): a unique key so re-runs don't duplicate rows.
-    -- TODO: pick the natural key of your data, e.g. (record_date, name)
-    UNIQUE (record_date, name)
+    -- Idempotency: load_data.py upserts on this key (ON CONFLICT DO UPDATE).
+    UNIQUE (city, hour_utc)
 );

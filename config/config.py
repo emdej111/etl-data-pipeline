@@ -51,15 +51,10 @@ POLLUTANTS = [
 # Absolute path, so it does not depend on the directory a run starts from.
 RAW_DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "raw"
 
-# --- Database (PostgreSQL) ---
-DB_HOST = os.getenv("DB_HOST", "localhost")
-DB_PORT = os.getenv("DB_PORT", "5432")
-DB_NAME = os.getenv("DB_NAME", "pipeline")
-DB_USER = os.getenv("DB_USER", "postgres")
-DB_PASSWORD = os.getenv("DB_PASSWORD")
-
-# SQLAlchemy connection string, built from the parts above
-DB_URL = f"postgresql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
+# --- Database (PostgreSQL on Neon) ---
+# The whole address is a secret (it contains the password), so it only ever comes
+# from the environment. There is no default: load must fail, not guess.
+DATABASE_URL = os.getenv("DATABASE_URL")
 
 # --- Data-quality thresholds (keep tuning values OUT of code logic) ---
 # TODO: adjust these to your data. Example placeholders:

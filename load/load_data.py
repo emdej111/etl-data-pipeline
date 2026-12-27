@@ -1,33 +1,72 @@
 """
 LOAD step.
 
-Writes the cleaned DataFrame into PostgreSQL.
+Writes the cleaned DataFrame into PostgreSQL. Re-running is safe: a row that
+already exists for the same city and hour is updated, never duplicated.
 
-PHASE 3 — build with the SQL/database modules (you'll move fast here).
-PHASE 5 — make it idempotent (re-running must not create duplicates).
+Run on its own (newest raw files) with:  python -m load.load_data
 """
 
-from sqlalchemy import create_engine
+from pathlib import Path
+
+import pandas as pd
+from sqlalchemy import Engine, column, create_engine, func, make_url, table
+from sqlalchemy.dialects.postgresql import insert
+
 from config import config
 
+SCHEMA_PATH = Path(__file__).with_name("schema.sql")
+KEY_COLUMNS = ["city", "hour_utc"]
+VALUE_COLUMNS = ["local_date", *config.POLLUTANTS, "aqi_category"]
+CLEAN_TABLE = table(
+    "clean_data", *(column(name) for name in [*KEY_COLUMNS, *VALUE_COLUMNS, "updated_at"])
+)
 
-def get_engine():
-    """Create a SQLAlchemy engine from the DB_URL in config."""
-    return create_engine(config.DB_URL)
+
+def get_engine() -> Engine:
+    """Create a SQLAlchemy engine from DATABASE_URL."""
+    if not config.DATABASE_URL:
+        raise RuntimeError("DATABASE_URL is not set; add it to .env (see .env.example)")
+    # Name the driver explicitly: SQLAlchemy's default for plain postgresql://
+    # depends on its version, and requirements.txt installs psycopg2.
+    url = make_url(config.DATABASE_URL).set(drivername="postgresql+psycopg2")
+    return create_engine(url)
 
 
-def load(df, table="clean_data"):
+def load(df: pd.DataFrame) -> int:
     """
-    Insert the cleaned DataFrame into the database.
+    Upsert the cleaned DataFrame into clean_data and return the row count.
 
-    TODO (Phase 3):
-    - engine = get_engine()
-    - df.to_sql(table, engine, if_exists="append", index=False)
-
-    TODO (Phase 5 — idempotency):
-    - Instead of a plain append, use an UPSERT (INSERT ... ON CONFLICT DO NOTHING /
-      DO UPDATE) on the UNIQUE key defined in schema.sql, so re-running the same
-      day does not duplicate rows.
+    The newest fetch wins, because the API corrects recent values afterwards.
+    Everything runs in one transaction, so a failure leaves nothing half-written.
     """
-    # TODO: implement
-    raise NotImplementedError
+    if df.empty:
+        raise ValueError("Nothing to load: the cleaned data is empty")
+
+    rows = df[[*KEY_COLUMNS, *VALUE_COLUMNS]].astype(object)
+    # NaN would be stored as the number NaN; a gap has to be NULL.
+    records = rows.where(rows.notna(), None).to_dict("records")
+
+    statement = insert(CLEAN_TABLE)
+    statement = statement.on_conflict_do_update(
+        index_elements=KEY_COLUMNS,
+        set_={
+            **{name: statement.excluded[name] for name in VALUE_COLUMNS},
+            "updated_at": func.now(),
+        },
+    )
+
+    engine = get_engine()
+    try:
+        with engine.begin() as connection:
+            connection.exec_driver_sql(SCHEMA_PATH.read_text(encoding="utf-8"))
+            connection.execute(statement, records)
+    finally:
+        engine.dispose()
+    return len(records)
+
+
+if __name__ == "__main__":
+    from transform.clean_data import clean, read_latest_raw
+
+    print(f"Loaded {load(clean(*read_latest_raw()))} rows.")
