@@ -2,7 +2,7 @@
 
 An end-to-end ETL data pipeline, built while I learn data engineering.
 It extracts data from a public API, cleans and transforms it, and loads it
-into a PostgreSQL database without duplicating data. Scheduled runs come next.
+into a PostgreSQL database — on a daily schedule, without duplicating data.
 
 > **Work in progress.** I'm building this in phases as I move through the
 > IBM Data Engineering Professional Certificate. Each phase adds one part of
@@ -20,7 +20,7 @@ into a PostgreSQL database without duplicating data. Scheduled runs come next.
 - **Load** — upserts it into the PostgreSQL table `clean_data`, so re-running never
   duplicates rows. Every raw response is also stored unchanged in `raw_data`, with its
   city and fetch time (and as a JSON file in `data/raw/` for local work)
-- **Schedule** — a GitHub Actions workflow for a daily run (written, not yet live)
+- **Schedule** — a GitHub Actions workflow runs the pipeline once a day
 
 ## About the data
 
@@ -60,7 +60,7 @@ Python · pandas · PostgreSQL · SQLAlchemy · Airflow *(later)*
 - [x] Phase 1 — Extract
 - [x] Phase 2 — Transform
 - [x] Phase 3 — Load
-- [ ] Phase 4 — Scheduling
+- [x] Phase 4 — Scheduling
 - [ ] Phase 5 — Data quality checks (idempotency is already done, by the upsert in phase 3)
 
 ## How to run
