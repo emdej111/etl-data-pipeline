@@ -2,7 +2,7 @@
 
 An end-to-end ETL data pipeline, built while I learn data engineering.
 It extracts data from a public API, cleans and transforms it, and loads it
-into a PostgreSQL database — on a schedule, without duplicating data.
+into a PostgreSQL database without duplicating data. Scheduled runs come next.
 
 > **Work in progress.** I'm building this in phases as I move through the
 > IBM Data Engineering Professional Certificate. Each phase adds one part of
@@ -15,8 +15,10 @@ into a PostgreSQL database — on a schedule, without duplicating data.
   [Open-Meteo Air Quality API](https://open-meteo.com/en/docs/air-quality-api)
 - **Transform** — builds one row per city and UTC hour (`hour_utc`) with pandas, drops
   forecast hours and duplicates, and leaves gaps empty instead of filling them
-- **Load** — stores it in PostgreSQL (separate raw and clean layers)
-- **Schedule** — runs automatically and never duplicates rows
+- **Load** — upserts it into the PostgreSQL table `clean_data`, so re-running never
+  duplicates rows. Raw responses are kept only as local JSON files for now; the
+  `raw_data` table exists but is not filled yet
+- **Schedule** — *planned:* a daily automatic run
 
 ## About the data
 
@@ -57,7 +59,7 @@ Python · pandas · PostgreSQL · SQLAlchemy · Airflow *(later)*
 - [x] Phase 2 — Transform
 - [x] Phase 3 — Load
 - [ ] Phase 4 — Scheduling
-- [ ] Phase 5 — Data quality & idempotency
+- [ ] Phase 5 — Data quality checks (idempotency is already done, by the upsert in phase 3)
 
 ## How to run
 
