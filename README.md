@@ -10,10 +10,19 @@ into a PostgreSQL database — on a schedule, without duplicating data.
 
 ## What it does
 
-- **Extract** — fetches [WHAT DATA] from [SOURCE / API]
+- **Extract** — fetches hourly air quality data (PM10, PM2.5, NO₂, SO₂, O₃, CO and the
+  European AQI) for Zagreb, Split, Rijeka and Osijek from the
+  [Open-Meteo Air Quality API](https://open-meteo.com/en/docs/air-quality-api)
 - **Transform** — cleans and reshapes the data with pandas
 - **Load** — stores it in PostgreSQL (separate raw and clean layers)
 - **Schedule** — runs automatically and never duplicates rows
+
+## About the data
+
+**These are modelled values, not measurements.** Open-Meteo serves output from
+the CAMS (Copernicus Atmosphere Monitoring Service) air quality models, not
+readings from monitoring stations. Each value is a model estimate for a grid
+cell near the city, so it can differ from what a local station reports.
 
 ## Architecture
 
@@ -29,7 +38,7 @@ Python · pandas · PostgreSQL · SQLAlchemy · Airflow *(later)*
 ## Progress
 
 - [x] Project setup
-- [ ] Phase 1 — Extract
+- [x] Phase 1 — Extract
 - [ ] Phase 2 — Transform
 - [ ] Phase 3 — Load
 - [ ] Phase 4 — Scheduling
@@ -41,7 +50,7 @@ Python · pandas · PostgreSQL · SQLAlchemy · Airflow *(later)*
 
 1. `pip install -r requirements.txt`
 2. Copy `.env.example` to `.env` and fill in your values
-3. `python pipeline/run_pipeline.py`
+3. `python -m pipeline.run_pipeline`
 
 ## About
 

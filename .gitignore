@@ -10,6 +10,8 @@ venv/
 # Local data files
 data/*
 !data/.gitkeep
+# Raw API responses (already covered by data/*, listed to make it explicit)
+data/raw/
 
 # OS
 .DS_Store
