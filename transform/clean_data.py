@@ -1,35 +1,101 @@
 """
 TRANSFORM step.
 
-Takes the raw data, cleans it, and reshapes it into tidy rows ready for the
-database. This is where pandas does the work.
+Turns the raw Open-Meteo responses into one tidy table: one row per city and
+hour, one column per pollutant. The values are CAMS model output, not station
+measurements.
 
-PHASE 2 — build this while doing the Python/pandas modules of the course.
+Run on its own (newest raw files) with:  python -m transform.clean_data
 """
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
 
 import pandas as pd
 
+from config import config
 
-def clean(raw):
-    """
-    Turn raw API data into a clean pandas DataFrame.
+RAW_TIMESTAMP_FORMAT = "%Y-%m-%dT%H%M%SZ"  # as written by extract.save_raw()
 
-    TODO (Phase 2):
-    - Load `raw` into a DataFrame (pd.DataFrame / pd.json_normalize).
-    - Drop duplicates.
-    - Fix data types (dates -> datetime, numbers -> numeric).
-    - Handle missing values (drop or fill — decide per column).
-    - Add derived columns you'll want later (e.g. date, category).
-    - Keep only the columns you actually need.
-    - return the cleaned DataFrame.
+# European AQI bands from the Open-Meteo docs; each upper bound is inclusive.
+AQI_BOUNDS = [-1, 20, 40, 60, 80, 100, float("inf")]
+AQI_LABELS = ["good", "fair", "moderate", "poor", "very poor", "extremely poor"]
+
+
+def _city_frame(city: str, body: bytes) -> pd.DataFrame:
+    """Turn one raw response into rows with a UTC hour and numeric columns."""
+    payload = json.loads(body)
+    hourly = payload["hourly"]
+    df = pd.DataFrame({name: hourly[name] for name in ["time", *config.POLLUTANTS]})
+
+    # Open-Meteo applies ONE fixed offset to the whole response, even across a
+    # clock change. Converting via the "Europe/Zagreb" zone would therefore
+    # shift some hours, so subtract the offset the response itself reports.
+    offset = pd.Timedelta(seconds=payload["utc_offset_seconds"])
+    hour_utc = (pd.to_datetime(df.pop("time")) - offset).dt.tz_localize("UTC")
+    df.insert(0, "city", city)
+    df.insert(1, "hour_utc", hour_utc)
+
+    # An unexpected non-numeric value raises here instead of becoming a gap.
+    df[config.POLLUTANTS] = df[config.POLLUTANTS].apply(pd.to_numeric).astype("float64")
+    return df
+
+
+def clean(raw: dict[str, bytes], fetched_at: datetime | None = None) -> pd.DataFrame:
     """
-    # TODO: implement
-    raise NotImplementedError
+    Turn {city: raw response body} into a clean DataFrame.
+
+    Hours after `fetched_at` (default: now) are forecast and are dropped. Pass
+    the original fetch time when cleaning older raw files, otherwise hours that
+    were still forecast at that time would be kept.
+
+    Gaps stay empty rather than being filled, because a filled value would be
+    invented. Only rows without a single value are dropped.
+    """
+    if not raw:
+        raise ValueError("No raw data to clean")
+    cutoff = pd.Timestamp(fetched_at or datetime.now(timezone.utc))
+
+    df = pd.concat([_city_frame(city, body) for city, body in raw.items()])
+    df = df[df["hour_utc"] <= cutoff]
+    df = df.dropna(subset=config.POLLUTANTS, how="all").drop_duplicates()
+
+    empty = [city for city in raw if city not in set(df["city"])]
+    if empty:
+        raise ValueError(f"No usable rows left after cleaning for: {', '.join(empty)}")
+
+    # Exact copies are gone, so a repeated key now means contradicting values.
+    conflicts = df[df.duplicated(["city", "hour_utc"])]
+    if not conflicts.empty:
+        first = conflicts.iloc[0]
+        raise ValueError(f"{first['city']}: conflicting values for {first['hour_utc']}")
+
+    # The calendar day people in the city lived through (real clock changes).
+    df.insert(2, "local_date", df["hour_utc"].dt.tz_convert(config.API_TIMEZONE).dt.date)
+    df["aqi_category"] = pd.cut(
+        df["european_aqi"], bins=AQI_BOUNDS, labels=AQI_LABELS
+    ).astype("object")
+    return df.sort_values(["city", "hour_utc"], ignore_index=True)
+
+
+def read_latest_raw(directory: Path | None = None) -> tuple[dict[str, bytes], datetime]:
+    """Return the newest saved fetch as ({city: body}, fetch time)."""
+    directory = directory or config.RAW_DATA_DIR
+    stamps = [path.stem.rsplit("_", 1)[1] for path in directory.glob("*_*.json")]
+    if not stamps:
+        raise FileNotFoundError(f"No raw files in {directory}; run extract first")
+
+    latest = max(stamps)  # the format sorts chronologically
+    raw = {
+        city: (directory / f"{city.lower()}_{latest}.json").read_bytes()
+        for city in config.CITIES
+    }
+    fetched_at = datetime.strptime(latest, RAW_TIMESTAMP_FORMAT).replace(tzinfo=timezone.utc)
+    return raw, fetched_at
 
 
 if __name__ == "__main__":
-    import json
-    with open("data/raw.json") as f:
-        raw = json.load(f)
-    df = clean(raw)
-    print(df.head())
+    cleaned = clean(*read_latest_raw())
+    print(cleaned)
+    print(cleaned.dtypes)

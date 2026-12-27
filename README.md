@@ -13,7 +13,8 @@ into a PostgreSQL database — on a schedule, without duplicating data.
 - **Extract** — fetches hourly air quality data (PM10, PM2.5, NO₂, SO₂, O₃, CO and the
   European AQI) for Zagreb, Split, Rijeka and Osijek from the
   [Open-Meteo Air Quality API](https://open-meteo.com/en/docs/air-quality-api)
-- **Transform** — cleans and reshapes the data with pandas
+- **Transform** — builds one row per city and UTC hour (`hour_utc`) with pandas, drops
+  forecast hours and duplicates, and leaves gaps empty instead of filling them
 - **Load** — stores it in PostgreSQL (separate raw and clean layers)
 - **Schedule** — runs automatically and never duplicates rows
 
@@ -23,6 +24,20 @@ into a PostgreSQL database — on a schedule, without duplicating data.
 the CAMS (Copernicus Atmosphere Monitoring Service) air quality models, not
 readings from monitoring stations. Each value is a model estimate for a grid
 cell near the city, so it can differ from what a local station reports.
+
+### Units
+
+The clean table has one column per pollutant, so the units are listed here:
+
+| Column | Meaning | Unit |
+|---|---|---|
+| `pm10` | Particulate matter up to 10 µm | μg/m³ |
+| `pm2_5` | Particulate matter up to 2.5 µm | μg/m³ |
+| `nitrogen_dioxide` | Nitrogen dioxide (NO₂) | μg/m³ |
+| `sulphur_dioxide` | Sulphur dioxide (SO₂) | μg/m³ |
+| `ozone` | Ozone (O₃) | μg/m³ |
+| `carbon_monoxide` | Carbon monoxide (CO) | μg/m³ |
+| `european_aqi` | European Air Quality Index | index value, no unit |
 
 ## Architecture
 
@@ -39,7 +54,7 @@ Python · pandas · PostgreSQL · SQLAlchemy · Airflow *(later)*
 
 - [x] Project setup
 - [x] Phase 1 — Extract
-- [ ] Phase 2 — Transform
+- [x] Phase 2 — Transform
 - [ ] Phase 3 — Load
 - [ ] Phase 4 — Scheduling
 - [ ] Phase 5 — Data quality & idempotency
