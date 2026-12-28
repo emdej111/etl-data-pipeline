@@ -51,7 +51,12 @@ def check_units(raw: dict[str, bytes]) -> None:
 
 
 def check_keys(df: pd.DataFrame) -> None:
-    """Every row needs a city and an hour, and no pair may appear twice."""
+    """
+    Every row needs a city and an hour, and a pair may not have contradicting values.
+
+    Exact copies are allowed here: no information is in doubt, so clean() drops them
+    and prints a warning.
+    """
     problems = []
     for position, row in df.loc[df["city"].isna() | (df["city"] == "")].iterrows():
         hour = "no hour either" if pd.isna(row["hour_utc"]) else _hour(row["hour_utc"])
@@ -61,8 +66,9 @@ def check_keys(df: pd.DataFrame) -> None:
     _fail(problems)
 
     keys = ["city", "hour_utc"]
-    repeated = df.loc[df.duplicated(keys), keys].drop_duplicates()
-    _fail([f"{city}: duplicate hour {_hour(hour)}" for city, hour in repeated.to_numpy()])
+    distinct = df.drop_duplicates()
+    repeated = distinct.loc[distinct.duplicated(keys), keys].drop_duplicates()
+    _fail([f"{city}: contradicting values for {_hour(hour)}" for city, hour in repeated.to_numpy()])
 
 
 def check_values(df: pd.DataFrame) -> None:

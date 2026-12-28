@@ -94,10 +94,12 @@ def test_row_without_city_is_an_error(city: str | None) -> None:
         check_keys(df)
 
 
-@pytest.mark.parametrize("values", [[10, 10], [10, 20]])
-def test_duplicate_hour_is_an_error_even_if_identical(values: list[int]) -> None:
+@pytest.mark.parametrize("values", [[10, 20], [10, None]])
+def test_contradicting_duplicates_are_an_error(values: list[int | None]) -> None:
     body = make_body(time=["2026-12-27T00:00"] * 2, pm10=values)
-    with pytest.raises(DataQualityError, match="Zagreb: duplicate hour 2026-12-26 23:00 UTC"):
+    with pytest.raises(
+        DataQualityError, match="Zagreb: contradicting values for 2026-12-26 23:00 UTC"
+    ):
         clean({"Zagreb": body}, FETCHED_AT)
 
 
@@ -126,6 +128,34 @@ def test_hard_failure_keeps_raw_but_leaves_clean_data_untouched(
         assert [body.encode() for body in stored.scalars()] == list(raw.values())
         assert connection.execute(text("SELECT count(*) FROM clean_data")).scalar_one() == 0
     engine.dispose()
+
+
+# --- Dropped rows are always reported ---
+
+def test_exact_duplicates_are_dropped_with_a_count(capsys: pytest.CaptureFixture[str]) -> None:
+    # A gap (None) in both copies must still count as equal.
+    copies = make_body(time=["2026-12-27T00:00"] * 2, ozone=[None, None])
+    df = clean({"Zagreb": make_body(), "Split": copies}, FETCHED_AT)
+
+    assert list(df["city"]) == ["Split", "Zagreb", "Zagreb"]
+    out = capsys.readouterr().out
+    assert "Split: 1 exact duplicate row(s) dropped" in out
+    assert "Zagreb" not in out
+
+
+def test_empty_hours_are_dropped_with_a_count(capsys: pytest.CaptureFixture[str]) -> None:
+    one_empty = make_body(**{name: [10, None] for name in config.POLLUTANTS})
+    df = clean({"Zagreb": make_body(), "Split": one_empty}, FETCHED_AT)
+
+    assert list(df["city"]) == ["Split", "Zagreb", "Zagreb"]
+    out = capsys.readouterr().out
+    assert "Split: 1 hour(s) without any value dropped" in out
+    assert "Zagreb" not in out
+
+
+def test_nothing_is_printed_when_nothing_is_dropped(capsys: pytest.CaptureFixture[str]) -> None:
+    clean({"Zagreb": make_body()}, FETCHED_AT)
+    assert capsys.readouterr().out == ""
 
 
 # --- Soft checks ---

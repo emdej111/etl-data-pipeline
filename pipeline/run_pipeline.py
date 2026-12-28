@@ -13,12 +13,8 @@ from datetime import datetime, timezone
 
 from extract.fetch_data import fetch_raw, save_raw
 from load.load_data import load, load_raw
-from quality.soft_checks import (
-    cities_without_history,
-    find_warnings,
-    print_warning,
-    read_history,
-)
+from quality.report import print_warning
+from quality.soft_checks import cities_without_history, find_warnings, read_history
 from transform.clean_data import clean
 
 
@@ -50,7 +46,7 @@ def run() -> None:
     warnings = find_warnings(df, fetched_at, history)
     for warning in warnings:
         print_warning(warning)
-    print(f"    {len(warnings)} warnings")
+    print(f"    {len(warnings)} warnings in this step")
     if new := cities_without_history(df, history):
         print(f"    Not compared with earlier values yet (too few): {', '.join(new)}")
 

@@ -5,7 +5,6 @@ Every check returns warning texts and never changes the data. "Usual" is what
 clean_data already holds, so these checks improve as the table grows.
 """
 
-import os
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -138,9 +137,3 @@ def cities_without_history(df: pd.DataFrame, history: dict[str, CityHistory]) ->
         city for city in sorted(df["city"].unique())
         if city not in history or history[city].hours < config.SOFT_MIN_HISTORY_HOURS
     ]
-
-
-def print_warning(message: str) -> None:
-    """Print a warning; on GitHub Actions also show it on the run's summary page."""
-    prefix = "::warning title=Data quality::" if os.getenv("GITHUB_ACTIONS") else "WARNING: "
-    print(f"{prefix}{message}")

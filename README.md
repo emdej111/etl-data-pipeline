@@ -56,7 +56,8 @@ and hour, and nothing is written to `clean_data`. The raw response is stored in
 - a negative value, or one above the limit below
 - a unit in the response that differs from the table above
 - a row without a city or an hour
-- the same city and hour twice in one fetch
+- contradicting values for the same city and hour in one fetch, because it is unknown
+  which one is right
 
 | Column | Upper hard limit |
 |---|---|
@@ -79,6 +80,10 @@ shown on the run's page) and continues. They warn, per city, when:
 - the newest hour is more than 3 hours older than the fetch
 - the share of empty values of a pollutant is over 10 percentage points above its usual share
 - a value is more than twice the 99th percentile of earlier values
+
+Exact duplicates and hours without a single value are dropped, always with a warning that
+gives the count per city, even if it is only one. Forecast hours are also left out, by
+design and without a warning, because every fetch contains them.
 
 "Usual" and "earlier" come from the hours already in `clean_data` before the current
 fetch, so these two checks sharpen as data accumulates. Until a city has 7 days of such
