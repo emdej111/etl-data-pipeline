@@ -1,0 +1,31 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      # Keep the Python version equal to the one in daily-pipeline.yml.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # Never pass the DATABASE_URL secret here. The tests start their own
+      # temporary PostgreSQL (preinstalled on the runner) and refuse any
+      # address that is not localhost.
+      - name: Run tests
+        run: python -m pytest
