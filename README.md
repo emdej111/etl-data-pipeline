@@ -103,7 +103,7 @@ Python · pandas · PostgreSQL · SQLAlchemy · Airflow *(later)*
 - [x] Phase 2 — Transform
 - [x] Phase 3 — Load
 - [x] Phase 4 — Scheduling
-- [ ] Phase 5 — Data quality checks (idempotency is already done, by the upsert in phase 3)
+- [x] Phase 5 — Data quality checks & idempotency
 
 ## How to run
 
