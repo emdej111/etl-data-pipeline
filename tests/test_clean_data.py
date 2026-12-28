@@ -16,7 +16,11 @@ LATER = datetime(2027, 1, 1, tzinfo=timezone.utc)
 def make_body(times: list[str], offset: int = 3600, **overrides: list) -> bytes:
     """Build a raw response; every pollutant is 10 unless overridden."""
     hourly = {"time": times, **{name: [10] * len(times) for name in config.POLLUTANTS}}
-    return json.dumps({"utc_offset_seconds": offset, "hourly": {**hourly, **overrides}}).encode()
+    return json.dumps({
+        "utc_offset_seconds": offset,
+        "hourly_units": config.EXPECTED_UNITS,
+        "hourly": {**hourly, **overrides},
+    }).encode()
 
 
 def utc(text: str) -> pd.Timestamp:
@@ -68,16 +72,6 @@ def test_gaps_stay_empty_and_fully_empty_rows_are_dropped() -> None:
     assert pd.isna(df.loc[0, "ozone"])
     assert pd.isna(df.loc[0, "aqi_category"])
     assert df.loc[0, "pm10"] == 10
-
-
-def test_exact_duplicates_are_dropped() -> None:
-    assert len(clean({"Zagreb": make_body(["2026-12-25T00:00"] * 2)}, LATER)) == 1
-
-
-def test_conflicting_duplicates_are_an_error() -> None:
-    body = make_body(["2026-12-25T00:00"] * 2, pm10=[1, 2])
-    with pytest.raises(ValueError, match="Zagreb: conflicting values"):
-        clean({"Zagreb": body}, LATER)
 
 
 def test_non_numeric_value_is_an_error() -> None:

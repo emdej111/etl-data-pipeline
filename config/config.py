@@ -60,7 +60,30 @@ RAW_DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "raw"
 # from the environment. There is no default: load must fail, not guess.
 DATABASE_URL = os.getenv("DATABASE_URL")
 
-# --- Data-quality thresholds (keep tuning values OUT of code logic) ---
-# TODO: adjust these to your data. Example placeholders:
-MIN_EXPECTED_ROWS = 1          # a run should fetch at least this many rows
-# e.g. VALUE_MIN, VALUE_MAX = -50, 60   # plausible range for a temperature column
+# --- Data quality: hard limits (a violation stops the load) ---
+# Units the clean table assumes, as Open-Meteo reports them.
+EXPECTED_UNITS = {
+    "time": "iso8601",
+    **{name: "μg/m³" for name in POLLUTANTS},
+    "european_aqi": "EAQI",
+}
+
+# Bounds of what is physically possible, NOT expected values and not taken from
+# any official standard. Unusually high values are the job of the soft checks.
+# The lower bound is 0 for all: a negative concentration does not exist.
+HARD_MAX = {
+    "pm10": 2000,
+    "pm2_5": 1000,
+    "nitrogen_dioxide": 1000,
+    "sulphur_dioxide": 1500,
+    "ozone": 800,
+    "carbon_monoxide": 100_000,
+    "european_aqi": 1000,
+}
+
+# --- Data quality: soft limits (a violation only prints a warning) ---
+SOFT_MIN_ROW_SHARE = 0.9        # of the hours a fetch should contain
+SOFT_MAX_AGE_HOURS = 3          # newest hour compared with the fetch time
+SOFT_MAX_NULL_INCREASE = 0.10   # share of empty values above the usual share
+SOFT_HIGH_FACTOR = 2            # times the 99th percentile of earlier values
+SOFT_MIN_HISTORY_HOURS = 7 * 24  # per city; with less, "usual" means nothing

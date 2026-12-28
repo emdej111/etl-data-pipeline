@@ -16,7 +16,9 @@ into a PostgreSQL database — on a daily schedule, without duplicating data.
   Temporary failures are retried with a growing wait; if the last attempt fails, so
   does the whole run
 - **Transform** — builds one row per city and UTC hour (`hour_utc`) with pandas, drops
-  forecast hours and duplicates, and leaves gaps empty instead of filling them
+  forecast hours, and leaves gaps empty instead of filling them
+- **Validate** — stops on invalid data and warns about unusual data
+  (see [Data quality](#data-quality))
 - **Load** — upserts it into the PostgreSQL table `clean_data`, so re-running never
   duplicates rows. Every raw response is also stored unchanged in `raw_data`, with its
   city and fetch time (and as a JSON file in `data/raw/` for local work)
@@ -42,6 +44,46 @@ The clean table has one column per pollutant, so the units are listed here:
 | `ozone` | Ozone (O₃) | μg/m³ |
 | `carbon_monoxide` | Carbon monoxide (CO) | μg/m³ |
 | `european_aqi` | European Air Quality Index | index value, no unit |
+
+## Data quality
+
+No check ever repairs a value: a problem is reported, not patched.
+
+**Hard checks** mean the data is invalid. The run fails with a message naming the city
+and hour, and nothing is written to `clean_data`. The raw response is stored in
+`raw_data` *before* the checks, so what the API sent is kept as evidence. They fail on:
+
+- a negative value, or one above the limit below
+- a unit in the response that differs from the table above
+- a row without a city or an hour
+- the same city and hour twice in one fetch
+
+| Column | Upper hard limit |
+|---|---|
+| `pm10` | 2000 μg/m³ |
+| `pm2_5` | 1000 μg/m³ |
+| `nitrogen_dioxide` | 1000 μg/m³ |
+| `sulphur_dioxide` | 1500 μg/m³ |
+| `ozone` | 800 μg/m³ |
+| `carbon_monoxide` | 100000 μg/m³ |
+| `european_aqi` | 1000 (index) |
+
+These limits mark what is physically possible, **not** what is expected. I chose them for
+this project; they do not come from an official standard. Anything that is merely higher
+than expected is the job of the soft checks.
+
+**Soft checks** mean the data looks unusual. The run prints a warning (on GitHub also
+shown on the run's page) and continues. They warn, per city, when:
+
+- fewer than 90% of the hours the fetch should contain have data
+- the newest hour is more than 3 hours older than the fetch
+- the share of empty values of a pollutant is over 10 percentage points above its usual share
+- a value is more than twice the 99th percentile of earlier values
+
+"Usual" and "earlier" come from the hours already in `clean_data` before the current
+fetch, so these two checks sharpen as data accumulates. Until a city has 7 days of such
+history, its values are not checked for being unusually high, and its usual share of
+empty values is taken as 0%. All thresholds are in [`config.py`](config/config.py).
 
 ## Architecture
 
