@@ -15,6 +15,8 @@ from pathlib import Path
 import pandas as pd
 
 from config import config
+from quality.hard_checks import check_keys, check_units, check_values
+from quality.report import print_warning
 
 RAW_TIMESTAMP_FORMAT = "%Y-%m-%dT%H%M%SZ"  # as written by extract.save_raw()
 
@@ -42,6 +44,13 @@ def _city_frame(city: str, body: bytes) -> pd.DataFrame:
     return df
 
 
+def _drop_reported(df: pd.DataFrame, drop: pd.Series, reason: str) -> pd.DataFrame:
+    """Drop the marked rows and print how many were dropped for each city."""
+    for city, count in df.loc[drop, "city"].value_counts(sort=False).items():
+        print_warning(f"{city}: {count} {reason}")
+    return df[~drop]
+
+
 def clean(raw: dict[str, bytes], fetched_at: datetime | None = None) -> pd.DataFrame:
     """
     Turn {city: raw response body} into a clean DataFrame.
@@ -51,25 +60,28 @@ def clean(raw: dict[str, bytes], fetched_at: datetime | None = None) -> pd.DataF
     were still forecast at that time would be kept.
 
     Gaps stay empty rather than being filled, because a filled value would be
-    invented. Only rows without a single value are dropped.
+    invented. Only exact copies and rows without a single value are dropped, and
+    the number dropped is always printed for each city.
+
+    Invalid data raises DataQualityError; it is never repaired here.
     """
     if not raw:
         raise ValueError("No raw data to clean")
     cutoff = pd.Timestamp(fetched_at or datetime.now(timezone.utc))
+    check_units(raw)
 
     df = pd.concat([_city_frame(city, body) for city, body in raw.items()])
+    # Before filtering: a row without an hour would silently fail the comparison.
+    check_keys(df)
+    df = _drop_reported(df, df.duplicated(), "exact duplicate row(s) dropped")
     df = df[df["hour_utc"] <= cutoff]
-    df = df.dropna(subset=config.POLLUTANTS, how="all").drop_duplicates()
+    check_values(df)
+    no_values = df[config.POLLUTANTS].isna().all(axis=1)
+    df = _drop_reported(df, no_values, "hour(s) without any value dropped")
 
     empty = [city for city in raw if city not in set(df["city"])]
     if empty:
         raise ValueError(f"No usable rows left after cleaning for: {', '.join(empty)}")
-
-    # Exact copies are gone, so a repeated key now means contradicting values.
-    conflicts = df[df.duplicated(["city", "hour_utc"])]
-    if not conflicts.empty:
-        first = conflicts.iloc[0]
-        raise ValueError(f"{first['city']}: conflicting values for {first['hour_utc']}")
 
     # The calendar day people in the city lived through (real clock changes).
     df.insert(2, "local_date", df["hour_utc"].dt.tz_convert(config.API_TIMEZONE).dt.date)
