@@ -97,6 +97,9 @@ Run `pytest`. The tests never touch the real database: they start a temporary
 PostgreSQL server on localhost (its binaries must be installed) and refuse to
 run if the active `DATABASE_URL` points anywhere else. `.env` is ignored.
 
+GitHub Actions runs them on every push and on every pull request to `main`
+([`tests.yml`](.github/workflows/tests.yml)), without access to the database secret.
+
 ## About
 
 Built by **Monika Jurak** while transitioning into data engineering.
