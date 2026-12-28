@@ -86,7 +86,9 @@ def load(df: pd.DataFrame) -> int:
     # NaN would be stored as the number NaN; a gap has to be NULL.
     records = rows.where(rows.notna(), None).to_dict("records")
 
-    statement = insert(CLEAN_TABLE)
+    # All rows in one statement: sent one by one, each would wait for its own reply
+    # from the server. A key repeated within df is an error here; clean() rules it out.
+    statement = insert(CLEAN_TABLE).values(records)
     statement = statement.on_conflict_do_update(
         index_elements=KEY_COLUMNS,
         set_={
@@ -96,7 +98,7 @@ def load(df: pd.DataFrame) -> int:
     )
 
     with _transaction() as connection:
-        connection.execute(statement, records)
+        connection.execute(statement)
     return len(records)
 
 
