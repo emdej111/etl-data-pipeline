@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
-from sqlalchemy import Connection, text
+from sqlalchemy import Connection, Engine, event, text
 from sqlalchemy.exc import DBAPIError
 
 from config import config
@@ -51,6 +51,22 @@ def test_load_creates_tables_and_stores_values(database: Connection) -> None:
     assert row.local_date == date(2026, 12, 25)
     assert row.pm10 == Decimal("43.6")
     assert row.aqi_category == "moderate"
+
+
+def test_all_rows_are_sent_in_one_statement(database: Connection) -> None:
+    inserts = []
+
+    def record(_conn, _cursor, statement: str, _params, _context, executemany: bool) -> None:
+        if statement.startswith("INSERT INTO clean_data"):
+            inserts.append(executemany)
+
+    event.listen(Engine, "before_cursor_execute", record)
+    try:
+        assert load(make_df(hours=200)) == 200
+    finally:
+        event.remove(Engine, "before_cursor_execute", record)
+    assert inserts == [False]
+    assert count(database) == 200
 
 
 def test_rerun_does_not_duplicate(database: Connection) -> None:
